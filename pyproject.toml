@@ -14,7 +14,7 @@
 name = "construction-ai-estimation"
 version = "2.0.0"
 description = "Blueprint take-off and construction cost estimation"
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 dependencies = [
     "pymupdf>=1.23",
     "opencv-python-headless>=4.8",
