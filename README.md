@@ -18,6 +18,7 @@ with downloadable CSV and PDF reports.
 - [Quick start](#quick-start)
 - [How it works](#how-it-works)
 - [Web UI](#web-ui)
+- [Large uploads with Cloudflare R2](#large-uploads-with-cloudflare-r2)
 - [CLI](#cli)
 - [Using uploads as training data](#using-uploads-as-training-data)
 - [HTTP API](#http-api)
@@ -157,7 +158,8 @@ multiplier.
 python main.py --serve --host 127.0.0.1 --port 8000
 ```
 
-- Drag-and-drop or browse for a PDF (limit configurable, default 80 MB)
+- Drag-and-drop or browse for a PDF (limit configurable; default 80 MB locally,
+  100 MB when Cloudflare R2 is configured)
 - Optional **project name**, **drawing scale** (leave on *Auto*), and
   **rate market**
 - Opt-in **training-use consent** checkbox, off by default — see
@@ -166,6 +168,142 @@ python main.py --serve --host 127.0.0.1 --port 8000
 - Results tabs: **BOQ**, **Reinforcement schedule**, **Annotated drawings**,
   **Assumptions**
 - Download the CSV and PDF reports
+
+---
+
+## Large uploads with Cloudflare R2
+
+Vercel Functions reject request bodies above **4.5 MB**, so a 100 MB drawing
+can never be posted through Flask on Vercel. The app therefore supports an
+optional **direct-to-R2** path:
+
+```
+Browser ──presigned PUT──► Cloudflare R2
+                              │
+                              ▼
+                     POST /api/analyse
+                              │
+                     download to /tmp
+                              │
+                     run the pipeline
+                              │
+                     upload CSV/PDF/pages back to R2
+                              │
+                     redirect downloads to presigned GET URLs
+```
+
+The browser never sends the PDF to Vercel. Flask only receives a tiny JSON
+request with the R2 object key. When R2 is not configured the app falls back to
+the normal multipart upload, so local development is unchanged.
+
+### 1. Create the bucket and token
+
+1. In the Cloudflare dashboard, open **R2** and create a bucket, e.g.
+   `construction-ai`.
+2. Create an **R2 API token** with **Object Read & Write** access to that
+   bucket. Note the **Access Key ID** and **Secret Access Key**.
+3. Your S3 endpoint is:
+
+   ```
+   https://<ACCOUNT_ID>.r2.cloudflarestorage.com
+   ```
+
+### 2. Set the environment variables
+
+```bash
+R2_BUCKET=construction-ai
+R2_ENDPOINT=https://<ACCOUNT_ID>.r2.cloudflarestorage.com
+R2_REGION=auto
+R2_ACCESS_KEY_ID=...
+R2_SECRET_ACCESS_KEY=...
+```
+
+Optional:
+
+```bash
+R2_PREFIX=construction-ai          # key prefix inside the bucket
+CAE_MAX_UPLOAD_MB=100              # browser/server upload cap
+CAE_STORAGE_ENABLED=false          # disable R2 even when credentials exist
+CAE_R2_UPLOAD_TTL=3600             # presigned PUT lifetime (seconds)
+CAE_R2_DOWNLOAD_TTL=3600           # presigned GET lifetime (seconds)
+```
+
+A `.env.example` is included at the repo root as a reference. Export the
+variables in your shell, load them with a dotenv tool, or set them in your
+host's environment-variable dashboard.
+
+### 3. Configure the bucket CORS policy
+
+The browser needs to `PUT` directly to R2 from your app's origin. In the R2
+bucket settings, add a CORS policy like:
+
+```json
+[
+  {
+    "AllowedOrigins": [
+      "https://your-app.vercel.app",
+      "http://127.0.0.1:8000",
+      "http://localhost:8000"
+    ],
+    "AllowedMethods": ["PUT", "GET", "HEAD"],
+    "AllowedHeaders": ["*"],
+    "ExposeHeaders": ["ETag"],
+    "MaxAgeSeconds": 3600
+  }
+]
+```
+
+Without this policy the upload fails with a browser CORS error, even though the
+presigned URL itself is valid.
+
+### 4. Redeploy
+
+On Vercel, add the same variables in **Project → Settings → Environment
+Variables** and redeploy. The UI automatically switches to the R2 path and shows
+the 100 MB limit. `/health` reports `"storage": "r2"`.
+
+### How it behaves
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /api/upload-url` | Validates name/size, returns a presigned R2 PUT URL |
+| `POST /api/analyse` | Checks the object, downloads it, starts the job |
+| `GET /api/download/<id>/<csv\|pdf>` | Redirects to a presigned R2 GET URL |
+| `GET /api/page/<id>/<page>` | Redirects to the annotated page in R2 |
+
+The uploaded object is deleted from R2 after it is downloaded to the worker.
+Reports and annotated pages are uploaded to `outputs/<job_id>/` so downloads do
+not hit Vercel's 4.5 MB response limit.
+
+### Limits and caveats
+
+- Default upload cap is **100 MB** (`storage.max_upload_mb`). Raise it if your
+  R2 plan and Vercel function duration can handle the processing.
+- R2 itself allows objects up to 5 TB, but this app's processing is the real
+  limit: Vercel Hobby allows **300 s** per function and **2 GB** RAM; Pro allows
+  **800 s** and **4 GB**.
+- For large multi-page sets, cap the work:
+
+  ```bash
+  CAE_MAX_PAGES=10
+  CAE_DPI=100
+  CAE_MAX_RENDER_DIMENSION=2000
+  CAE_CV_MAX_DIMENSION=1400
+  CAE_MAX_CONCURRENT_JOBS=1
+  ```
+
+- **The presign endpoint is unauthenticated by default.** Put the app behind
+  authentication, add rate limiting, and configure an R2 lifecycle rule to
+  expire abandoned `uploads/` objects and old `outputs/` reports. Otherwise
+  anyone can fill your bucket.
+- The declared size is checked before presigning, and the actual object size is
+  re-checked with `head_object` before analysis; oversized objects are deleted.
+  The presigned PUT itself does not enforce the cap at the edge, so an abuser
+  can still spend upload bandwidth. Auth and rate limiting are the real fix.
+- R2's free tier includes 10 GB-month of storage, 1M Class A operations and
+  10M Class B operations; egress is free. See Cloudflare's current pricing.
+- If the R2 upload fails, check the bucket CORS policy first. The UI reports
+  the HTTP status from R2.
 
 ---
 
@@ -343,15 +481,31 @@ anyway; retention matters for self-hosted deployments.
 | `GET` | `/health` | Liveness + engine version |
 | `GET` | `/api/markets` | Available rate markets and multipliers |
 | `POST` | `/api/upload` | Upload a PDF (`multipart/form-data`), returns a job id |
+| `POST` | `/api/upload-url` | Return a presigned R2 PUT URL for a large PDF |
+| `POST` | `/api/analyse` | Analyse a PDF already uploaded to R2 |
 | `GET` | `/api/job/<job_id>` | Poll job status and progress |
 | `GET` | `/api/result/<job_id>` | Full result payload |
-| `GET` | `/api/download/<job_id>/<csv\|pdf>` | Download a report |
-| `GET` | `/api/page/<job_id>/<page_no>` | Annotated page image |
+| `GET` | `/api/download/<job_id>/<csv\|pdf>` | Download a report (redirects to R2 when configured) |
+| `GET` | `/api/page/<job_id>/<page_no>` | Annotated page image (redirects to R2 when configured) |
 
 ```bash
+# Local / self-hosted direct upload
 curl -F "file=@drawing.pdf" -F "project_name=Block A" -F "market=india_urban" \
      http://127.0.0.1:8000/api/upload
+
+# Large upload through R2: ask for a URL, PUT the file, then analyse the key
+curl -X POST http://127.0.0.1:8000/api/upload-url \
+     -H "Content-Type: application/json" \
+     -d '{"filename":"drawing.pdf","size":104857600}'
+# -> {"job_id":"...","key":"...","upload_url":"https://...","expires_in":3600}
+curl -X PUT "<upload_url>" -H "Content-Type: application/pdf" --data-binary @drawing.pdf
+curl -X POST http://127.0.0.1:8000/api/analyse \
+     -H "Content-Type: application/json" \
+     -d '{"job_id":"...","key":"...","market":"india_urban"}'
 ```
+
+`/api/upload` remains the fallback when R2 is not configured. On Vercel it is
+still limited to 4.5 MB; use the R2 endpoints for larger drawings.
 
 ---
 
@@ -423,6 +577,10 @@ rates:
 deployment:
   api_port: 8000
   upload_limit_mb: 80
+
+storage:
+  enabled: true
+  max_upload_mb: 100       # R2 direct-upload cap
 
 dataset:
   tile_size: 1024           # YOLO export tile size (0 = whole pages)
@@ -496,6 +654,7 @@ Construction-AI-estimation-main/
 ├── .dockerignore              # keeps the build context small
 ├── .python-version            # pins Python 3.11.9
 ├── .gitattributes             # normalises line endings to LF
+├── .env.example               # R2 / large-upload environment template
 ├── src/
 │   ├── config.py              # config loading + path resolution
 │   ├── pdf_processor.py       # PyMuPDF page parsing (vector + raster)
@@ -514,6 +673,7 @@ Construction-AI-estimation-main/
 │   ├── dataset.py             # manifests, YOLO export, retention
 │   ├── pipeline.py            # job orchestration
 │   ├── deployment.py          # Flask API
+│   ├── storage.py             # optional Cloudflare R2 presigned uploads
 │   └── yolo_trainer.py        # optional YOLO training
 ├── web/
 │   ├── templates/index.html
@@ -598,7 +758,8 @@ including `healthCheckPath: /health`.
 | Health check path | `/health` |
 
 No environment variables are required — `PORT` is injected by Render and read
-by the app.
+by the app. To enable large uploads on Render too, add the R2 variables from
+[Large uploads with Cloudflare R2](#large-uploads-with-cloudflare-r2).
 
 ### Vercel
 
@@ -623,13 +784,17 @@ the production target:
 
 | Limit | Consequence |
 |---|---|
-| 4.5 MB request body | Most real drawing PDFs are rejected before Flask sees them |
-| 4.5 MB response body | Large annotated pages / PDF reports may fail to download |
-| 300 s function duration | Large multi-page sets time out mid-analysis |
+| 4.5 MB request body | Only affects the direct `/api/upload` fallback; use R2 for larger PDFs |
+| 4.5 MB response body | Reports/pages are stored in R2 and downloaded via redirect when R2 is configured |
+| 300 s function duration | Large multi-page sets time out mid-analysis (Pro: 800 s) |
 | Ephemeral `/tmp` | Results and job state disappear when the instance is recycled |
-| No shared memory | A later poll/download can hit a different instance and return 404 |
+| No shared memory | A later poll can hit a different instance and return 404; the inline response avoids this for R2 jobs |
 
-The upload endpoint therefore runs the job inline on Vercel (serverless freezes
+With **Cloudflare R2** configured, the browser uploads the PDF directly to R2,
+so the 4.5 MB request-body limit no longer applies and reports are downloaded
+from R2 instead of through the function. See
+[Large uploads with Cloudflare R2](#large-uploads-with-cloudflare-r2). Without
+R2, the upload endpoint runs the job inline on Vercel (serverless freezes
 background threads after the response) and returns the estimate with the upload
 response. For real workloads use Render or the Docker image, which keep one
 long-lived process and a persistent disk for the duration of the job.
@@ -714,6 +879,18 @@ variables, which take precedence over `config.yaml`:
 | `CAE_QUALITY` | `pdf_processing.quality` | — |
 | `CAE_UPLOAD_LIMIT_MB` | `deployment.upload_limit_mb` | — |
 | `CAE_MAX_CONCURRENT_JOBS` | `deployment.max_concurrent_jobs` | `1` |
+| `CAE_STORAGE_ENABLED` | `storage.enabled` | `true` |
+| `CAE_R2_BUCKET` | `storage.bucket` | — |
+| `CAE_R2_ENDPOINT` | `storage.endpoint` | — |
+| `CAE_R2_REGION` | `storage.region` | `auto` |
+| `CAE_R2_PREFIX` | `storage.prefix` | `construction-ai` |
+| `CAE_MAX_UPLOAD_MB` | `storage.max_upload_mb` | `100` |
+| `CAE_R2_UPLOAD_TTL` | `storage.upload_url_ttl_seconds` | `3600` |
+| `CAE_R2_DOWNLOAD_TTL` | `storage.download_url_ttl_seconds` | `3600` |
+
+R2 credentials use their own names: `R2_ACCESS_KEY_ID` and
+`R2_SECRET_ACCESS_KEY`. They are read directly by `src/storage.py` and are never
+written to `config.yaml`.
 
 `CAE_WRITABLE_ROOT` is a separate switch: it moves `data/`, `output/`,
 `logs/` and the other writable directories under the given path. Vercel does

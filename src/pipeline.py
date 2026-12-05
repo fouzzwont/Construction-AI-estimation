@@ -123,6 +123,9 @@ class EstimationPipeline:
                 payload["px_width"] = raster.px_width
                 payload["px_height"] = raster.px_height
                 payload["image_name"] = Path(raster.image_path).name if raster.image_path else None
+                # Kept so the R2 publisher can upload the raster when no
+                # annotated overlay was produced. The web UI never reads it.
+                payload["image_path"] = raster.image_path
             annotated_path = None
             if analysis.image_path:
                 target = out_dir / f"page_{analysis.index + 1:03d}_annotated.jpg"

@@ -102,7 +102,11 @@
           <span class="btn-spinner" hidden></span>
           <span id="analyseLabel">Analyse drawing</span>
         </button>
+        {% if storage_mode == 'r2' %}
+        <p class="fineprint">The PDF is uploaded directly to private Cloudflare R2 storage, then analysed by the estimation server. It is never shared with anyone else.</p>
+        {% else %}
         <p class="fineprint">The PDF is sent to the estimation server, analysed there, and never shared with anyone else.</p>
+        {% endif %}
       </div>
     </div>
 
@@ -200,7 +204,7 @@
   </footer>
 </div>
 
-<script>window.APP = { currency: "{{ currency }}", version: "{{ version }}", uploadLimit: {{ upload_limit }} };</script>
+<script>window.APP = { currency: "{{ currency }}", version: "{{ version }}", uploadLimit: {{ upload_limit }}, storageMode: "{{ storage_mode }}" };</script>
 <script src="{{ url_for('static', filename='js/app.js') }}"></script>
 </body>
 </html>

@@ -6,6 +6,7 @@
   const $$ = (sel) => Array.from(document.querySelectorAll(sel));
   const CUR = window.APP.currency || "₹";
   const LIMIT_MB = window.APP.uploadLimit || 80;
+  const STORAGE_MODE = window.APP.storageMode || "direct";
 
   const el = {
     dropzone: $("#dropzone"),
@@ -149,37 +150,102 @@
     setProgress(0, "Uploading drawing…");
     setSteps(-1);
 
-    const fd = new FormData();
-    fd.append("pdf", selectedFile);
-    if (el.scaleSelect.value) fd.append("scale", el.scaleSelect.value);
-    if (el.marketSelect.value) fd.append("market", el.marketSelect.value);
-    if (el.projectName.value.trim()) fd.append("project_name", el.projectName.value.trim());
-    fd.append("consent", el.consentCheck && el.consentCheck.checked ? "true" : "false");
-
     try {
-      const res = await fetch("/api/upload", { method: "POST", body: fd });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Upload failed.");
-      jobId = data.job_id;
-      if (data.status === "done" && data.result) {
-        // Serverless hosts (Vercel) run the job inline and return the result
-        // with the upload response, so there is nothing to poll for.
-        setProgress(1, "Done");
-        setSteps(99);
-        render({ ...data.result, elapsed_seconds: data.elapsed_seconds }, data.pages || []);
-        el.resultsPanel.hidden = false;
-        el.analyseBtn.disabled = false;
-        el.analyseLabel.textContent = "Analyse drawing";
-        el.resultsPanel.scrollIntoView({ behavior: "smooth", block: "start" });
+      if (STORAGE_MODE === "r2") {
+        // Vercel rejects request bodies above 4.5 MB, so the browser uploads
+        // the PDF directly to R2 and only the object key reaches Flask.
+        setProgress(0, "Preparing secure upload…");
+        const metaRes = await fetch("/api/upload-url", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ filename: selectedFile.name, size: selectedFile.size }),
+        });
+        const meta = await metaRes.json();
+        if (!metaRes.ok) throw new Error(meta.error || "Could not prepare the upload.");
+
+        await uploadToR2(meta.upload_url, selectedFile);
+
+        setProgress(0.4, "Analysing drawing…");
+        const res = await fetch("/api/analyse", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            job_id: meta.job_id,
+            key: meta.key,
+            scale: el.scaleSelect.value,
+            market: el.marketSelect.value,
+            project_name: el.projectName.value.trim(),
+            consent: !!(el.consentCheck && el.consentCheck.checked),
+          }),
+        });
+        await handleUploadResponse(res);
         return;
       }
-      poll();
+
+      const fd = new FormData();
+      fd.append("pdf", selectedFile);
+      if (el.scaleSelect.value) fd.append("scale", el.scaleSelect.value);
+      if (el.marketSelect.value) fd.append("market", el.marketSelect.value);
+      if (el.projectName.value.trim()) fd.append("project_name", el.projectName.value.trim());
+      fd.append("consent", el.consentCheck && el.consentCheck.checked ? "true" : "false");
+
+      const res = await fetch("/api/upload", { method: "POST", body: fd });
+      await handleUploadResponse(res);
     } catch (err) {
       showError(err.message || "Something went wrong during upload.");
       el.analyseBtn.disabled = false;
       el.analyseLabel.textContent = "Analyse drawing";
       el.progressWrap.hidden = true;
     }
+  }
+
+  function uploadToR2(url, file) {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("PUT", url);
+      xhr.timeout = 60 * 60 * 1000;
+      xhr.setRequestHeader("Content-Type", "application/pdf");
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable && e.total > 0) {
+          setProgress(0.35 * (e.loaded / e.total), "Uploading drawing…");
+        }
+      };
+      xhr.onload = () => {
+        if (xhr.status >= 200 && xhr.status < 300) resolve();
+        else reject(new Error(`R2 upload failed (HTTP ${xhr.status}). Check the bucket CORS policy.`));
+      };
+      xhr.onerror = () =>
+        reject(new Error("R2 upload failed. Check the bucket CORS policy and the presigned URL."));
+      xhr.ontimeout = () => reject(new Error("R2 upload timed out."));
+      xhr.send(file);
+    });
+  }
+
+  async function handleUploadResponse(res) {
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Upload failed.");
+    jobId = data.job_id;
+    if (data.status === "done" && data.result) {
+      // Serverless hosts run the job inline and return the result with the
+      // upload response, so there is nothing to poll for.
+      setProgress(1, "Done");
+      setSteps(99);
+      render(
+        {
+          ...data.result,
+          elapsed_seconds: data.elapsed_seconds,
+          csv_url: data.csv_url,
+          pdf_url: data.pdf_url,
+        },
+        data.pages || []
+      );
+      el.resultsPanel.hidden = false;
+      el.analyseBtn.disabled = false;
+      el.analyseLabel.textContent = "Analyse drawing";
+      el.resultsPanel.scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
+    poll();
   }
 
   function poll() {
@@ -263,7 +329,15 @@
     const data = await res.json();
     if (!data.result) return;
 
-    render({ ...data.result, elapsed_seconds: data.elapsed_seconds }, data.pages);
+    render(
+      {
+        ...data.result,
+        elapsed_seconds: data.elapsed_seconds,
+        csv_url: data.csv_url,
+        pdf_url: data.pdf_url,
+      },
+      data.pages
+    );
     el.resultsPanel.hidden = false;
     el.analyseBtn.disabled = false;
     el.analyseLabel.textContent = "Analyse drawing";
@@ -341,6 +415,10 @@
       .join("");
 
     // ---- drawings ------------------------------------------------------ //
+    const pageUrls = {};
+    (pages || []).forEach((p) => {
+      pageUrls[p.index] = p.image_url || `/api/page/${jobId}/${p.index}`;
+    });
     el.pageTabs.innerHTML = (pages || [])
       .map((p, i) => `<button class="vtab${i === 0 ? " active" : ""}" data-page="${p.index}">Page ${p.index + 1}</button>`)
       .join("");
@@ -349,12 +427,12 @@
         $$(".vtab").forEach((b) => b.classList.remove("active"));
         btn.classList.add("active");
         currentPage = parseInt(btn.dataset.page, 10);
-        el.pageImage.src = `/api/page/${jobId}/${currentPage}`;
+        el.pageImage.src = pageUrls[currentPage] || `/api/page/${jobId}/${currentPage}`;
       })
     );
     if (pages && pages.length) {
       currentPage = pages[0].index;
-      el.pageImage.src = `/api/page/${jobId}/${currentPage}`;
+      el.pageImage.src = pageUrls[currentPage] || `/api/page/${jobId}/${currentPage}`;
     }
 
     const counts = {};
@@ -375,8 +453,10 @@
     // ---- downloads ------------------------------------------------------ //
     el.csvBtn.hidden = false;
     el.pdfBtn.hidden = false;
-    el.csvBtn.onclick = () => (window.location.href = `/api/download/${jobId}/csv`);
-    el.pdfBtn.onclick = () => (window.location.href = `/api/download/${jobId}/pdf`);
+    el.csvBtn.onclick = () =>
+      (window.location.href = result.csv_url || `/api/download/${jobId}/csv`);
+    el.pdfBtn.onclick = () =>
+      (window.location.href = result.pdf_url || `/api/download/${jobId}/pdf`);
   }
 
   // ------------------------------------------------------------------ //

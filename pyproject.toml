@@ -23,6 +23,7 @@ dependencies = [
     "Flask>=3.0",
     "werkzeug>=3.0",
     "reportlab>=4.0",
+    "boto3>=1.34",
 ]
 
 # The app runs from the project root, not from site-packages. Tell uv not to

@@ -152,3 +152,24 @@ deployment:
   # How many drawings may be analysed at once. Each multi-page set peaks near
   # 600 MB, so this is the difference between queueing and being OOM-killed.
   max_concurrent_jobs: 1
+
+# ---------------------------------------------------------------------------
+# Optional Cloudflare R2 object storage
+#
+# Vercel Functions reject request bodies above 4.5 MB. When R2 is configured
+# the browser uploads the PDF directly to R2 with a presigned URL, then the
+# app downloads it and runs the pipeline. Reports are published back to R2 so
+# downloads do not hit Vercel's 4.5 MB response limit.
+#
+# Credentials are read from the environment, never from this file:
+#   R2_BUCKET, R2_ENDPOINT, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY
+# ---------------------------------------------------------------------------
+storage:
+  enabled: true                 # false disables R2 even when credentials exist
+  bucket: ""                    # e.g. construction-ai
+  endpoint: ""                  # https://<account-id>.r2.cloudflarestorage.com
+  region: "auto"
+  prefix: "construction-ai"     # key prefix inside the bucket
+  max_upload_mb: 100            # browser-side / server-side upload cap
+  upload_url_ttl_seconds: 3600  # presigned PUT lifetime
+  download_url_ttl_seconds: 3600  # presigned GET lifetime

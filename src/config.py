@@ -33,6 +33,16 @@ _ENV_OVERRIDES: dict[str, str] = {
     "CAE_QUALITY": "pdf_processing.quality",
     "CAE_UPLOAD_LIMIT_MB": "deployment.upload_limit_mb",
     "CAE_MAX_CONCURRENT_JOBS": "deployment.max_concurrent_jobs",
+    # Cloudflare R2 / large-upload path. Credentials themselves are read
+    # directly by src.storage from R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY.
+    "CAE_STORAGE_ENABLED": "storage.enabled",
+    "CAE_R2_BUCKET": "storage.bucket",
+    "CAE_R2_ENDPOINT": "storage.endpoint",
+    "CAE_R2_REGION": "storage.region",
+    "CAE_R2_PREFIX": "storage.prefix",
+    "CAE_MAX_UPLOAD_MB": "storage.max_upload_mb",
+    "CAE_R2_UPLOAD_TTL": "storage.upload_url_ttl_seconds",
+    "CAE_R2_DOWNLOAD_TTL": "storage.download_url_ttl_seconds",
 }
 
 # Directories the app creates and writes to. Serverless hosts mount the
