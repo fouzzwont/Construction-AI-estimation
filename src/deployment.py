@@ -15,6 +15,7 @@ Endpoints
 from __future__ import annotations
 
 import logging
+import os
 import threading
 import traceback
 import uuid
@@ -42,12 +43,27 @@ CFG.ensure_dirs()
 
 WEB_ROOT = CFG.root / "web"
 
+# Vercel freezes the instance as soon as the HTTP response is sent, so a
+# background worker thread would never finish. On that host the job runs
+# inline and the result travels back with the upload response.
+_SERVERLESS = bool(os.environ.get("VERCEL"))
+
+# Vercel rejects request bodies above 4.5 MB before Flask ever runs, so cap
+# the app-side limit too. The upload form reads this value and refuses the
+# file client-side with a clear message instead of a platform 413.
+_UPLOAD_LIMIT_MB = int(CFG.get("deployment.upload_limit_mb", 80))
+_MAX_CONTENT_BYTES = _UPLOAD_LIMIT_MB * 1024 * 1024
+if _SERVERLESS:
+    _UPLOAD_LIMIT_MB = min(_UPLOAD_LIMIT_MB, 4)
+    # Leave a little room for multipart boundaries and headers.
+    _MAX_CONTENT_BYTES = 4_500_000
+
 app = Flask(
     __name__,
     template_folder=str(WEB_ROOT / "templates"),
     static_folder=str(WEB_ROOT / "static"),
 )
-app.config["MAX_CONTENT_LENGTH"] = int(CFG.get("deployment.upload_limit_mb", 80)) * 1024 * 1024
+app.config["MAX_CONTENT_LENGTH"] = _MAX_CONTENT_BYTES
 app.config["JSON_SORT_KEYS"] = False
 
 UPLOAD_DIR = CFG.path("paths.uploads")
@@ -155,7 +171,7 @@ def index():
         default_market=CFG.get("rates.market", "india_urban"),
         default_scale=CFG.get("scale.default", 100),
         currency=CFG.get("rates.currency_symbol", "₹"),
-        upload_limit=CFG.get("deployment.upload_limit_mb", 80),
+        upload_limit=_UPLOAD_LIMIT_MB,
         version=CFG.get("project.version", "2.0.0"),
     )
 
@@ -203,6 +219,27 @@ def upload():
     consent = (request.form.get("consent") or "").strip().lower() in ("1", "true", "yes", "on")
 
     _set_job(job_id, status="queued", stage="Queued", progress=0.0, filename=filename)
+
+    if _SERVERLESS:
+        # Run inline: serverless instances are frozen once the response is
+        # returned, so the usual background thread would never complete.
+        _run_job(job_id, target, scale_override, market, project_name, consent)
+        job = _get_job(job_id) or {}
+        if job.get("status") == "error":
+            return jsonify({"error": job.get("error", "Analysis failed.")}), 500
+        return (
+            jsonify(
+                {
+                    "job_id": job_id,
+                    "status": "done",
+                    "filename": filename,
+                    "result": job.get("result"),
+                    "pages": job.get("pages", []),
+                    "elapsed_seconds": job.get("elapsed"),
+                }
+            ),
+            200,
+        )
 
     thread = threading.Thread(
         target=_run_job,
@@ -280,13 +317,10 @@ def page_image(job_id: str, page_no: int):
 
 @app.errorhandler(413)
 def too_large(_error):
-    limit = int(CFG.get("deployment.upload_limit_mb", 80))
-    return jsonify({"error": f"File is too large. Maximum upload size is {limit} MB."}), 413
+    return jsonify({"error": f"File is too large. Maximum upload size is {_UPLOAD_LIMIT_MB} MB."}), 413
 
 
 def main() -> None:
-    import os
-
     # Render / Railway / Fly inject PORT; fall back to config for local use.
     host = os.environ.get("HOST") or CFG.get("deployment.api_host", "127.0.0.1")
     port = int(os.environ.get("PORT") or CFG.get("deployment.api_port", 8000))

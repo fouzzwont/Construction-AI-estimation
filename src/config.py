@@ -35,6 +35,44 @@ _ENV_OVERRIDES: dict[str, str] = {
     "CAE_MAX_CONCURRENT_JOBS": "deployment.max_concurrent_jobs",
 }
 
+# Directories the app creates and writes to. Serverless hosts mount the
+# project read-only and only expose /tmp, so these have to be re-based there.
+_WRITABLE_PATH_KEYS = (
+    "raw_pdfs",
+    "processed_images",
+    "dataset_root",
+    "models",
+    "output",
+    "estimates",
+    "reports",
+    "logs",
+    "uploads",
+)
+
+
+def apply_writable_root(data: dict[str, Any]) -> Path | None:
+    """Re-base writable directories when the project root is read-only.
+
+    ``CAE_WRITABLE_ROOT`` takes precedence. Otherwise Vercel's ``VERCEL``
+    environment variable selects ``/tmp/construction-ai``. Local, Render and
+    Docker runs are untouched because neither variable is set there.
+    """
+    override = os.environ.get("CAE_WRITABLE_ROOT")
+    if not override and os.environ.get("VERCEL"):
+        override = "/tmp/construction-ai"
+    if not override:
+        return None
+
+    base = Path(override)
+    paths = data.setdefault("paths", {})
+    for key in _WRITABLE_PATH_KEYS:
+        raw = paths.get(key)
+        # Keep the leaf name (e.g. output/estimates -> estimates) so the
+        # directory layout stays recognisable under the writable root.
+        leaf = Path(raw).name if raw else key
+        paths[key] = str(base / leaf)
+    return base
+
 
 def _coerce(raw: str) -> Any:
     text = raw.strip()
@@ -181,6 +219,10 @@ def load_config(config_path: str | Path | None = None) -> Config:
     else:  # pragma: no cover - only hit when no config.yaml exists anywhere
         logger.warning("No config.yaml found, using defaults")
         data, root = {}, find_project_root()
+
+    writable_root = apply_writable_root(data)
+    if writable_root:
+        logger.info("Read-only project root; writable paths moved to %s", writable_root)
 
     applied = apply_env_overrides(data)
     if applied:

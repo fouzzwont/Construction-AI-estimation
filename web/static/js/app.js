@@ -84,6 +84,12 @@
       showError("That file is not a PDF. Please upload a drawing in PDF format.");
       return;
     }
+    if (file.size > LIMIT_MB * 1024 * 1024) {
+      showError(
+        `That file is ${fmtBytes(file.size)}. This deployment accepts PDFs up to ${LIMIT_MB} MB.`
+      );
+      return;
+    }
     selectedFile = file;
     clearError();
     el.dzFile.hidden = false;
@@ -155,6 +161,18 @@
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Upload failed.");
       jobId = data.job_id;
+      if (data.status === "done" && data.result) {
+        // Serverless hosts (Vercel) run the job inline and return the result
+        // with the upload response, so there is nothing to poll for.
+        setProgress(1, "Done");
+        setSteps(99);
+        render({ ...data.result, elapsed_seconds: data.elapsed_seconds }, data.pages || []);
+        el.resultsPanel.hidden = false;
+        el.analyseBtn.disabled = false;
+        el.analyseLabel.textContent = "Analyse drawing";
+        el.resultsPanel.scrollIntoView({ behavior: "smooth", block: "start" });
+        return;
+      }
       poll();
     } catch (err) {
       showError(err.message || "Something went wrong during upload.");

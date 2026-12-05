@@ -1,0 +1,9 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "src/deployment.py": {
+      "maxDuration": 300,
+      "includeFiles": "{config.yaml,web/**}"
+    }
+  }
+}

@@ -600,6 +600,40 @@ including `healthCheckPath: /health`.
 No environment variables are required — `PORT` is injected by Render and read
 by the app.
 
+### Vercel
+
+The repo includes a `pyproject.toml` that points Vercel at the Flask instance:
+
+```toml
+[tool.vercel]
+entrypoint = "src.deployment:app"
+```
+
+Vercel detects the Flask framework from `requirements.txt` / `pyproject.toml`,
+installs the dependencies, and routes every request to that app. `vercel.json`
+raises the function timeout to the Hobby maximum (300 s) and bundles
+`config.yaml` plus the `web/` templates and static files.
+
+When the `VERCEL` environment variable is present, the app automatically moves
+its writable directories (`data/`, `output/`, `logs/`) under `/tmp` because the
+deployed project folder is read-only.
+
+Vercel's serverless limits still apply, so treat it as a demo host rather than
+the production target:
+
+| Limit | Consequence |
+|---|---|
+| 4.5 MB request body | Most real drawing PDFs are rejected before Flask sees them |
+| 4.5 MB response body | Large annotated pages / PDF reports may fail to download |
+| 300 s function duration | Large multi-page sets time out mid-analysis |
+| Ephemeral `/tmp` | Results and job state disappear when the instance is recycled |
+| No shared memory | A later poll/download can hit a different instance and return 404 |
+
+The upload endpoint therefore runs the job inline on Vercel (serverless freezes
+background threads after the response) and returns the estimate with the upload
+response. For real workloads use Render or the Docker image, which keep one
+long-lived process and a persistent disk for the duration of the job.
+
 ### Docker
 
 Prefer a container? The `Dockerfile` is a `python:3.11-slim` image that runs
@@ -680,6 +714,11 @@ variables, which take precedence over `config.yaml`:
 | `CAE_QUALITY` | `pdf_processing.quality` | — |
 | `CAE_UPLOAD_LIMIT_MB` | `deployment.upload_limit_mb` | — |
 | `CAE_MAX_CONCURRENT_JOBS` | `deployment.max_concurrent_jobs` | `1` |
+
+`CAE_WRITABLE_ROOT` is a separate switch: it moves `data/`, `output/`,
+`logs/` and the other writable directories under the given path. Vercel does
+this automatically (`/tmp/construction-ai`) because the deployed project
+folder is read-only.
 
 Applied overrides are logged at startup
 (`Config overridden by environment: CAE_DPI=144 -> pdf_processing.dpi`), so you

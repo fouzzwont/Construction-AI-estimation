@@ -1,0 +1,34 @@
+# ---------------------------------------------------------------------------
+# Vercel / uv project metadata
+#
+# Vercel's Python runtime looks for a Flask `app` in app.py, index.py,
+# server.py, main.py, wsgi.py or asgi.py. This project's CLI entrypoint is
+# main.py (which has no `app`), so point Vercel at the Flask instance in
+# src/deployment.py instead.
+#
+# Render and Docker keep using requirements.txt. The dependency list is
+# repeated here because Vercel installs from pyproject.toml when it exists.
+# ---------------------------------------------------------------------------
+
+[project]
+name = "construction-ai-estimation"
+version = "2.0.0"
+description = "Blueprint take-off and construction cost estimation"
+requires-python = ">=3.11"
+dependencies = [
+    "pymupdf>=1.23",
+    "opencv-python-headless>=4.8",
+    "numpy>=1.24",
+    "PyYAML>=6.0",
+    "Flask>=3.0",
+    "werkzeug>=3.0",
+    "reportlab>=4.0",
+]
+
+# The app runs from the project root, not from site-packages. Tell uv not to
+# build/install the project itself; only its dependencies are needed.
+[tool.uv]
+package = false
+
+[tool.vercel]
+entrypoint = "src.deployment:app"
