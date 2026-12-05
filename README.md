@@ -565,7 +565,7 @@ The repo ships with everything Render needs:
 |---|---|
 | `render.yaml` | One-click Blueprint: build command, start command, health check, env vars |
 | `Procfile` | `web: gunicorn src.deployment:app ...` for non-Blueprint deploys |
-| `.python-version` | Pins Python 3.11.9 |
+| `.python-version` | Pins Python 3.12 (Vercel supports 3.12+; Render overrides with `PYTHON_VERSION=3.11.9`) |
 | `Dockerfile` | Optional container image (Render, Railway, Fly, any VPS) |
 | `gunicorn` | Listing in `requirements.txt` (installs on Windows too, so local setup is unaffected) |
 
