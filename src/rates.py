@@ -15,7 +15,9 @@ from .config import Config, get_config
 @dataclass
 class RateCard:
     currency_symbol: str = "₹"
+    currency_code: str = "INR"
     market: str = "india_urban"
+    market_label: str = "India - Urban"
     multiplier: float = 1.0
     concrete: dict[str, float] = field(default_factory=dict)
     steel: dict[str, float] = field(default_factory=dict)
@@ -41,7 +43,9 @@ class RateCard:
     def to_dict(self) -> dict[str, Any]:
         return {
             "currency_symbol": self.currency_symbol,
+            "currency_code": self.currency_code,
             "market": self.market,
+            "market_label": self.market_label,
             "multiplier": self.multiplier,
             "concrete": self.concrete,
             "steel": self.steel,
@@ -58,7 +62,9 @@ def load_rate_card(config: Config | None = None, market: str | None = None) -> R
     mult = float(multipliers.get(market, 1.0))
     return RateCard(
         currency_symbol=rates.get("currency_symbol", "₹"),
+        currency_code=str(rates.get("currency", "INR")),
         market=market,
+        market_label=MARKET_LABELS.get(market, market.replace("_", " ").title()),
         multiplier=mult,
         concrete={k: float(v) for k, v in (rates.get("concrete_per_m3", {}) or {}).items()},
         steel={k: float(v) for k, v in (rates.get("steel_per_tonne", {}) or {}).items()},
@@ -66,5 +72,15 @@ def load_rate_card(config: Config | None = None, market: str | None = None) -> R
         masonry_per_m3=float(rates.get("masonry_per_m3", 5400.0)),
     )
 
+
+MARKET_LABELS = {
+    "india_urban": "India - Urban",
+    "india_rural": "India - Rural",
+    "gcc": "GCC",
+    "msec": "Middle East / Africa",
+    "international": "International",
+    "uk_london": "UK - London",
+    "uae_dubai": "UAE - Dubai / Abu Dhabi",
+}
 
 AVAILABLE_MARKETS = ["india_urban", "india_rural", "gcc", "msec", "international"]

@@ -37,7 +37,8 @@ from werkzeug.utils import secure_filename
 
 from .config import get_config
 from .pipeline import EstimationPipeline
-from .rates import AVAILABLE_MARKETS
+from .pricing import load_markets as load_pricing_markets
+from .rates import AVAILABLE_MARKETS, MARKET_LABELS
 from .storage import R2Storage, StorageError
 
 logger = logging.getLogger(__name__)
@@ -96,6 +97,26 @@ def _set_job(job_id: str, **fields: Any) -> None:
 def _get_job(job_id: str) -> dict[str, Any] | None:
     with _jobs_lock:
         return _jobs.get(job_id)
+
+
+# Display currencies exposed in the UI.  The market's own currency is the
+# default; FX conversion is for display only.
+DISPLAY_CURRENCIES = ["USD", "INR", "GBP", "AED"]
+
+
+def _market_catalog() -> dict[str, str]:
+    """Return ``{market_key: label}`` for legacy and JSON-backed markets."""
+    catalog = {
+        key: MARKET_LABELS.get(key, key.replace("_", " ").title())
+        for key in AVAILABLE_MARKETS
+    }
+    catalog.update(
+        {
+            key: str(market.get("label") or key)
+            for key, market in load_pricing_markets().items()
+        }
+    )
+    return catalog
 
 
 def _publish_outputs(job_id: str, output: Any) -> dict[str, Any]:
@@ -194,6 +215,7 @@ def _start_job(
     project_name: str,
     consent: bool,
     filename: str,
+    display_currency: str | None = None,
 ):
     """Queue a job, or run it inline on Vercel where threads are frozen."""
     existing = _get_job(job_id)
@@ -219,12 +241,12 @@ def _start_job(
     )
 
     if _SERVERLESS:
-        _run_job(job_id, target, scale_override, market, project_name, consent)
+        _run_job(job_id, target, scale_override, market, project_name, consent, display_currency)
         return _job_response(job_id)
 
     thread = threading.Thread(
         target=_run_job,
-        args=(job_id, target, scale_override, market, project_name, consent),
+        args=(job_id, target, scale_override, market, project_name, consent, display_currency),
         daemon=True,
     )
     thread.start()
@@ -238,6 +260,7 @@ def _run_job(
     market: str | None,
     project_name: str,
     consent: bool = False,
+    display_currency: str | None = None,
 ) -> None:
     acquired = False
     try:
@@ -258,6 +281,7 @@ def _run_job(
             consent=consent,
             scale_override=scale_override,
             market=market,
+            display_currency=display_currency,
             project_name=project_name,
             progress=progress,
         )
@@ -316,10 +340,11 @@ def index():
     storage_ready = STORAGE.enabled
     return render_template(
         "index.html",
-        markets=AVAILABLE_MARKETS,
+        markets=_market_catalog(),
         default_market=CFG.get("rates.market", "india_urban"),
         default_scale=CFG.get("scale.default", 100),
         currency=CFG.get("rates.currency_symbol", "₹"),
+        display_currencies=DISPLAY_CURRENCIES,
         upload_limit=STORAGE.max_upload_mb if storage_ready else _UPLOAD_LIMIT_MB,
         storage_mode="r2" if storage_ready else "direct",
         version=CFG.get("project.version", "2.0.0"),
@@ -341,7 +366,14 @@ def health():
 
 @app.get("/api/markets")
 def markets():
-    return jsonify({"markets": AVAILABLE_MARKETS, "default": CFG.get("rates.market")})
+    catalog = _market_catalog()
+    return jsonify(
+        {
+            "markets": list(catalog),
+            "labels": catalog,
+            "default": CFG.get("rates.market"),
+        }
+    )
 
 
 @app.post("/api/upload")
@@ -366,6 +398,7 @@ def upload():
     except ValueError:
         scale_override = None
     market = request.form.get("market") or None
+    display_currency = (request.form.get("display_currency") or "").strip().upper() or None
     project_name = (request.form.get("project_name") or "").strip()
     consent = (request.form.get("consent") or "").strip().lower() in ("1", "true", "yes", "on")
 
@@ -377,6 +410,7 @@ def upload():
         project_name,
         consent,
         filename,
+        display_currency,
     )
 
 
@@ -512,6 +546,7 @@ def analyse_upload():
     except (TypeError, ValueError):
         scale_override = None
     market = data.get("market") or None
+    display_currency = str(data.get("display_currency") or "").strip().upper() or None
     project_name = (data.get("project_name") or "").strip()
     consent_raw = data.get("consent")
     consent = consent_raw is True or str(consent_raw).lower() in ("1", "true", "yes", "on")
@@ -524,6 +559,7 @@ def analyse_upload():
         project_name,
         consent,
         filename,
+        display_currency,
     )
 
 

@@ -1,0 +1,25 @@
+{
+  "key": "uk_london",
+  "label": "UK - London",
+  "region_group": "UK",
+  "currency": "GBP",
+  "symbol": "£",
+  "decimals": 2,
+  "unit_system": "metric",
+  "grade_system": "uk",
+  "rates_status": "placeholder",
+  "rates_as_of": "2026-12-07",
+  "source_note": "ILLUSTRATIVE ONLY. Replace with validated rates (Spon's / BCIS / supplier quotes).",
+  "location_factor": 1.0,
+  "overhead_pct": 0.12,
+  "profit_pct": 0.08,
+  "contingency_pct": 0.05,
+  "tax": {"name": "VAT", "pct": 0.20, "included_in_rates": false},
+  "rates": {
+    "CONC_STRUCT":   {"unit": "m3", "by_grade": {"C20/25": 130.0, "C25/30": 138.0, "C28/35": 145.0, "C32/40": 155.0}},
+    "REBAR_FIX":     {"unit": "tonne", "by_grade": {"B500B": 1150.0, "B500C": 1180.0}},
+    "FORMWORK":      {"unit": "m2", "rate": 42.0},
+    "BLOCKWORK_200": {"unit": "m2", "rate": 68.0},
+    "PLASTER_INT":   {"unit": "m2", "rate": 24.0}
+  }
+}

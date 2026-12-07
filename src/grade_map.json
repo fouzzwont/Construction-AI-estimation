@@ -1,0 +1,20 @@
+{
+  "_note": "Nearest-equivalent mapping for pricing only. Not a structural substitution. A structural engineer must confirm grades on real projects.",
+  "concrete": {
+    "M20": {"uk": "C20/25", "gulf": "C25", "us": "3000psi"},
+    "M25": {"uk": "C20/25", "gulf": "C25", "us": "3000psi"},
+    "M30": {"uk": "C25/30", "gulf": "C30", "us": "3500psi"},
+    "M35": {"uk": "C28/35", "gulf": "C35", "us": "4000psi"},
+    "M40": {"uk": "C32/40", "gulf": "C40", "us": "5000psi"}
+  },
+  "rebar": {
+    "Fe415":  {"uk": "B500B", "gulf": "B500B", "us": "Grade60"},
+    "Fe500":  {"uk": "B500B", "gulf": "B500B", "us": "Grade60", "note_us": "Grade 60 is 420 MPa, lower than Fe500; Grade 75 is closer but less common"},
+    "Fe500D": {"uk": "B500C", "gulf": "B500C", "us": "Grade60"},
+    "Fe550":  {"uk": "B500C", "gulf": "B500C", "us": "Grade80"}
+  },
+  "rebar_size_us": {
+    "_note": "Approximate nearest US bar number by metric diameter (mm)",
+    "8": "#3", "10": "#3", "12": "#4", "16": "#5", "20": "#6", "25": "#8", "32": "#10"
+  }
+}

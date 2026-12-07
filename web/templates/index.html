@@ -120,13 +120,24 @@
           <label class="field">
             <span class="field-label">Rate market</span>
             <select id="marketSelect">
-              {% for m in markets %}
-              <option value="{{ m }}" {% if m == default_market %}selected{% endif %}>{{ m.replace('_', ' ').title() }}</option>
+              {% for key, label in markets.items() %}
+              <option value="{{ key }}" {% if key == default_market %}selected{% endif %}>{{ label }}</option>
               {% endfor %}
             </select>
             <span class="field-hint">Local unit rates applied to the measured BOQ.</span>
           </label>
         </div>
+
+        <label class="field">
+          <span class="field-label">Display currency <em>optional</em></span>
+          <select id="displayCurrency">
+            <option value="">Match market currency</option>
+            {% for code in display_currencies %}
+            <option value="{{ code }}">{{ code }}</option>
+            {% endfor %}
+          </select>
+          <span class="field-hint">Convert the final total for display only &mdash; the BOQ stays in the market currency.</span>
+        </label>
 
         <label class="field field-check">
           <input type="checkbox" id="consentCheck" />

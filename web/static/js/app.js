@@ -4,7 +4,9 @@
 
   const $ = (sel) => document.querySelector(sel);
   const $$ = (sel) => Array.from(document.querySelectorAll(sel));
-  const CUR = window.APP.currency || "₹";
+  const DEFAULT_CUR = window.APP.currency || "₹";
+  let CUR = DEFAULT_CUR;
+  let CUR_DECIMALS = 0;
   const LIMIT_MB = window.APP.uploadLimit || 80;
   const STORAGE_MODE = window.APP.storageMode || "direct";
 
@@ -22,6 +24,7 @@
     projectName: $("#projectName"),
     scaleSelect: $("#scaleSelect"),
     marketSelect: $("#marketSelect"),
+    displayCurrency: $("#displayCurrency"),
     consentCheck: $("#consentCheck"),
     progressWrap: $("#progressWrap"),
     progressStage: $("#progressStage"),
@@ -59,7 +62,25 @@
   const fmtNum = (v, d = 2) =>
     Number(v || 0).toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d });
 
-  const fmtMoney = (v) => CUR + Number(v || 0).toLocaleString(undefined, { maximumFractionDigits: 0 });
+  const fmtMoney = (v) =>
+    CUR +
+    Number(v || 0).toLocaleString(undefined, {
+      minimumFractionDigits: CUR_DECIMALS,
+      maximumFractionDigits: CUR_DECIMALS,
+    });
+
+  const fmtDisplayMoney = (v, code) => {
+    const amount = Number(v || 0);
+    try {
+      return new Intl.NumberFormat(undefined, {
+        style: "currency",
+        currency: code,
+        maximumFractionDigits: 0,
+      }).format(amount);
+    } catch {
+      return `${code} ${amount.toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
+    }
+  };
 
   const fmtBytes = (b) => {
     if (!b) return "0 B";
@@ -217,6 +238,7 @@
             key: meta.key,
             scale: el.scaleSelect.value,
             market: el.marketSelect.value,
+            display_currency: el.displayCurrency ? el.displayCurrency.value : "",
             project_name: el.projectName.value.trim(),
             consent: !!(el.consentCheck && el.consentCheck.checked),
           }),
@@ -229,6 +251,8 @@
       fd.append("pdf", selectedFile);
       if (el.scaleSelect.value) fd.append("scale", el.scaleSelect.value);
       if (el.marketSelect.value) fd.append("market", el.marketSelect.value);
+      if (el.displayCurrency && el.displayCurrency.value)
+        fd.append("display_currency", el.displayCurrency.value);
       if (el.projectName.value.trim()) fd.append("project_name", el.projectName.value.trim());
       fd.append("consent", el.consentCheck && el.consentCheck.checked ? "true" : "false");
 
@@ -405,6 +429,8 @@
 
   function render(result, pages) {
     setFlowStep(2);
+    CUR = result.currency_symbol || DEFAULT_CUR;
+    CUR_DECIMALS = Number.isInteger(result.currency_decimals) ? result.currency_decimals : 0;
     const q = result.quantities || {};
     el.resultSubtitle.textContent =
       `${result.project_name} · ${result.source_file} · ${result.pages.length} page(s) analysed in ${Number(result.elapsed_seconds || 0).toFixed(1)}s`;
@@ -412,8 +438,9 @@
     // ---- tiles ------------------------------------------------------- //
     const conf = Math.round((result.confidence || 0) * 100);
     const confClass = conf >= 70 ? "ok" : conf >= 45 ? "warn" : "err";
+    const marketLabel = result.market_label || result.market || "selected";
     const tiles = [
-      { k: "Total estimate", v: fmtMoney(result.grand_total), s: `${result.market} rates`, hero: true },
+      { k: "Total estimate", v: fmtMoney(result.grand_total), s: `${marketLabel} rates`, hero: true },
       { k: "Drawing scale", v: (result.scale && result.scale.ratio) || "n/a", s: `via ${(result.scale && result.scale.method) || "n/a"}` },
       { k: "Storeys", v: result.storeys, s: "detected from notes" },
       { k: "Concrete", v: `${fmtNum(q.concrete_m3)} m³`, s: `${result.boq.filter((l) => l.category === "Concrete").length} item(s)` },
@@ -422,6 +449,13 @@
       { k: "Elements", v: q.elements || 0, s: "detected" },
       { k: "Confidence", v: `${conf}%`, s: "estimate reliability", cls: confClass },
     ];
+    if (result.display_total != null && result.display_currency) {
+      tiles.splice(1, 0, {
+        k: `Total in ${result.display_currency}`,
+        v: fmtDisplayMoney(result.display_total, result.display_currency),
+        s: result.fx_rate ? `FX ${Number(result.fx_rate).toFixed(4)}` : "converted for display",
+      });
+    }
     el.tiles.innerHTML = tiles
       .map(
         (t) => `<div class="tile${t.hero ? " hero" : ""}">

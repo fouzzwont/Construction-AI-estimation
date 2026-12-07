@@ -50,7 +50,10 @@ def write_csv(result: EstimateResult, output_path: str | Path) -> str:
         writer.writerow(["Generated", datetime.now().strftime("%Y-%m-%d %H:%M")])
         writer.writerow(["Drawing scale", result.scale.get("ratio", "n/a")])
         writer.writerow(["Storeys", result.storeys])
-        writer.writerow(["Market", result.market])
+        writer.writerow(["Market", getattr(result, "market_label", result.market)])
+        writer.writerow(["Currency", getattr(result, "currency_code", "")])
+        writer.writerow(["Rates status", getattr(result, "rates_status", "")])
+        writer.writerow(["Rates as of", getattr(result, "rates_as_of", "") or "n/a"])
         writer.writerow([])
 
         writer.writerow(["BILL OF QUANTITIES"])
@@ -72,6 +75,13 @@ def write_csv(result: EstimateResult, output_path: str | Path) -> str:
         for category, amount in result.totals.items():
             writer.writerow([category, f"{sym}{amount:,.2f}"])
         writer.writerow(["GRAND TOTAL", f"{sym}{result.grand_total:,.2f}"])
+        if getattr(result, "display_total", None) is not None:
+            writer.writerow(
+                [
+                    f"DISPLAY TOTAL ({result.display_currency})",
+                    f"{result.display_currency} {result.display_total:,.2f} @ FX {result.fx_rate:.6g}",
+                ]
+            )
         writer.writerow([])
 
         if result.rebar:
@@ -129,6 +139,8 @@ def write_pdf(
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     sym = result.currency_symbol
+    decimals = int(getattr(result, "currency_decimals", 2) or 0)
+    market_label = getattr(result, "market_label", result.market)
 
     styles = getSampleStyleSheet()
     title_style = ParagraphStyle(
@@ -156,10 +168,13 @@ def write_pdf(
     story.append(
         Paragraph(
             f"{result.project_name} &nbsp;|&nbsp; {result.source_file} &nbsp;|&nbsp; "
+            f"{market_label} &nbsp;|&nbsp; "
             f"generated {datetime.now().strftime('%d %b %Y, %H:%M')}",
             sub_style,
         )
     )
+    if getattr(result, "banner", ""):
+        story.append(Paragraph(str(result.banner), warn_style))
 
     # ---- summary tiles ------------------------------------------------ #
     q = result.quantities
@@ -203,6 +218,8 @@ def write_pdf(
         ["Formwork / shuttering", f"{q.get('formwork_m2', 0):,.2f}", "m2"],
         ["Masonry", f"{q.get('masonry_m3', 0):,.2f}", "m3"],
     ]
+    if q.get("masonry_m2"):
+        qty_rows.append(["Masonry (wall area)", f"{q.get('masonry_m2', 0):,.2f}", "m2"])
     story.append(_table(qty_rows, [doc.width * 0.5, doc.width * 0.25, doc.width * 0.25]))
 
     # ---- BOQ ----------------------------------------------------------- #
@@ -216,11 +233,13 @@ def write_pdf(
                     line["item"],
                     f"{line['quantity']:,.2f}",
                     line["unit"],
-                    f"{sym}{line['rate']:,.0f}",
-                    f"{sym}{line['amount']:,.0f}",
+                    f"{sym}{line['rate']:,.{decimals}f}",
+                    f"{sym}{line['amount']:,.{decimals}f}",
                 ]
             )
-        data.append(["", "", "", "", "GRAND TOTAL", f"{sym}{result.grand_total:,.0f}"])
+        data.append(
+            ["", "", "", "", "GRAND TOTAL", f"{sym}{result.grand_total:,.{decimals}f}"]
+        )
         widths = [doc.width * 0.13, doc.width * 0.31, doc.width * 0.11, doc.width * 0.08, doc.width * 0.17, doc.width * 0.20]
         t = _table(data, widths)
         t.setStyle(
@@ -235,6 +254,22 @@ def write_pdf(
         story.append(t)
     else:
         story.append(Paragraph("No priced items could be derived from this drawing.", sub_style))
+
+    # ---- cost summary -------------------------------------------------- #
+    if result.totals:
+        story.append(Paragraph("Cost Summary", head_style))
+        data = [["Component", "Amount"]]
+        for category, amount in result.totals.items():
+            data.append([category, f"{sym}{amount:,.{decimals}f}"])
+        data.append(["GRAND TOTAL", f"{sym}{result.grand_total:,.{decimals}f}"])
+        if getattr(result, "display_total", None) is not None:
+            data.append(
+                [
+                    f"Display total ({result.display_currency})",
+                    f"{result.display_currency} {result.display_total:,.2f}",
+                ]
+            )
+        story.append(_table(data, [doc.width * 0.7, doc.width * 0.3]))
 
     # ---- rebar --------------------------------------------------------- #
     if result.rebar:
@@ -259,6 +294,8 @@ def write_pdf(
             story.append(Paragraph(f"&bull; {note}", styles["Normal"]))
 
     for note in result.warnings:
+        if getattr(result, "banner", "") and note == result.banner:
+            continue
         story.append(Paragraph(f"Warning: {note}", warn_style))
 
     # ---- annotated pages ------------------------------------------------ #

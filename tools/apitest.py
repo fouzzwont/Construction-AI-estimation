@@ -93,6 +93,17 @@ def main() -> int:
     status, body = get("/health")
     check("GET /health", status == 200 and json.loads(body)["status"] == "ok")
 
+    status, body = get("/api/markets")
+    market_payload = json.loads(body)
+    check(
+        "GET /api/markets lists JSON markets",
+        status == 200
+        and "uk_london" in market_payload.get("markets", [])
+        and "uae_dubai" in market_payload.get("markets", [])
+        and market_payload.get("labels", {}).get("uk_london") == "UK - London",
+        str(market_payload)[:160],
+    )
+
     # --- upload ------------------------------------------------------- #
     try:
         status, body = post_multipart(

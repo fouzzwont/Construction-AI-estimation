@@ -3,7 +3,7 @@
   "functions": {
     "src/deployment.py": {
       "maxDuration": 300,
-      "includeFiles": "{config.yaml,web/**}"
+      "includeFiles": "{config.yaml,web/**,src/rate_markets/**,src/grade_map.json}"
     }
   }
 }

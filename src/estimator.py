@@ -62,7 +62,20 @@ class EstimateResult:
     totals: dict[str, float] = field(default_factory=dict)
     grand_total: float = 0.0
     currency_symbol: str = "₹"
+    currency_code: str = "INR"
+    currency_decimals: int = 0
     market: str = "india_urban"
+    market_label: str = "India - Urban"
+    rates_status: str = "configured"
+    rates_as_of: str | None = None
+    banner: str = ""
+    pricing: dict[str, Any] = field(default_factory=dict)
+    display_currency: str | None = None
+    display_total: float | None = None
+    fx_rate: float | None = None
+    concrete_grade: str = ""
+    steel_grade: str = ""
+    wall_thickness_mm: float = 230.0
     assumptions: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     confidence: float = 0.0
@@ -82,7 +95,22 @@ class EstimateResult:
             "totals": {k: round(num(v), 2) for k, v in self.totals.items()},
             "grand_total": round(num(self.grand_total), 2),
             "currency_symbol": self.currency_symbol,
+            "currency_code": self.currency_code,
+            "currency_decimals": self.currency_decimals,
             "market": self.market,
+            "market_label": self.market_label,
+            "rates_status": self.rates_status,
+            "rates_as_of": self.rates_as_of,
+            "banner": self.banner,
+            "pricing": self.pricing,
+            "display_currency": self.display_currency,
+            "display_total": (
+                round(num(self.display_total), 2) if self.display_total is not None else None
+            ),
+            "fx_rate": self.fx_rate,
+            "concrete_grade": self.concrete_grade,
+            "steel_grade": self.steel_grade,
+            "wall_thickness_mm": self.wall_thickness_mm,
             "assumptions": self.assumptions,
             "warnings": self.warnings,
             "confidence": round(self.confidence, 3),
@@ -107,6 +135,7 @@ class Estimator:
         storeys = self._detect_storeys(analyses)
         storey_height_m = float(self.est.get("storey_height_m", 3.0))
         wall_type = str(self.est.get("wall_type", "masonry")).lower()
+        wall_thickness_mm = float(self.est.get("wall_thickness_mm", 230))
 
         concrete_grade = str(self.est.get("default_concrete_grade", "M25"))
         steel_grade = str(self.est.get("default_steel_grade", "Fe500"))
@@ -116,6 +145,7 @@ class Estimator:
         formwork_m2: dict[str, float] = {}
         steel_by_dia: dict[float, float] = {}
         masonry_m3 = 0.0
+        masonry_m2 = 0.0
         schedule_items: list[RebarItem] = []
         estimates: list[dict[str, Any]] = []
 
@@ -135,7 +165,9 @@ class Estimator:
                     if wall_type == "rcc":
                         self._wall(el, storey_height_m, storeys, concrete_m3, formwork_m2, steel_by_dia)
                     else:
-                        masonry_m3 += self._masonry(el, storey_height_m, storeys)
+                        volume, area = self._masonry(el, storey_height_m, storeys)
+                        masonry_m3 += volume
+                        masonry_m2 += area
                 elif el.kind == "footing":
                     self._footing(el, concrete_m3, formwork_m2, steel_by_dia)
                 elif el.kind == "rebar":
@@ -260,8 +292,14 @@ class Estimator:
         assumptions.append(f"Storey height assumed {storey_height_m:.2f} m over {storeys} storey(s).")
         assumptions.append(f"Slab thickness assumed {self.est.get('slab_thickness_mm', 125)} mm.")
         assumptions.append(f"Beam assumed {self.est.get('beam_width_mm', 230)} x {self.est.get('beam_depth_mm', 450)} mm.")
-        assumptions.append(f"Wall thickness assumed {self.est.get('wall_thickness_mm', 230)} mm.")
-        assumptions.append(f"Rates: {self.rates.market} (x{self.rates.multiplier:.2f}), currency INR.")
+        assumptions.append(f"Wall thickness assumed {wall_thickness_mm:.0f} mm.")
+        market_detail = (
+            f"{self.rates.market_label} ({self.rates.market}), "
+            f"currency {self.rates.currency_code}"
+        )
+        if abs(self.rates.multiplier - 1.0) > 1e-9:
+            market_detail += f", x{self.rates.multiplier:.2f} local multiplier"
+        assumptions.append(f"Rates: {market_detail}.")
         assumptions.append(f"Reinforcement source: {steel_source}.")
 
         if scale.get("method") == "default":
@@ -294,6 +332,7 @@ class Estimator:
                 "steel_t": num(total_steel_kg / 1000.0),
                 "formwork_m2": num(sum(formwork_m2.values())),
                 "masonry_m3": num(masonry_m3),
+                "masonry_m2": num(masonry_m2),
                 "elements": int(sum(counts.values())),
             },
             boq=boq,
@@ -303,7 +342,14 @@ class Estimator:
             totals={k: num(v) for k, v in totals.items()},
             grand_total=num(grand_total),
             currency_symbol=self.rates.currency_symbol,
+            currency_code=self.rates.currency_code,
+            currency_decimals=0,
             market=self.rates.market,
+            market_label=self.rates.market_label,
+            rates_status="configured",
+            concrete_grade=concrete_grade,
+            steel_grade=steel_grade,
+            wall_thickness_mm=wall_thickness_mm,
             assumptions=assumptions,
             warnings=warnings,
             confidence=confidence,
@@ -397,11 +443,12 @@ class Estimator:
         formwork["wall"] = formwork.get("wall", 0.0) + 2.0 * length_m * height_m
         self._add_steel(steel, volume, "wall")
 
-    def _masonry(self, el: Element, storey_h: float, storeys: int) -> float:
+    def _masonry(self, el: Element, storey_h: float, storeys: int) -> tuple[float, float]:
         length_m = (el.length_mm or 0.0) / 1000.0
         thick_mm = el.width_mm or float(self.est.get("wall_thickness_mm", 230))
         height_m = storey_h * max(1, storeys)
-        return length_m * (thick_mm / 1000.0) * height_m
+        area_m2 = length_m * height_m
+        return area_m2 * (thick_mm / 1000.0), area_m2
 
     def _footing(
         self,

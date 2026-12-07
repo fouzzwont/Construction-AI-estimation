@@ -140,10 +140,14 @@ If the drawing contains a **bar bending schedule**, it is parsed directly
 steel. If no schedule exists, steel is derived from the concrete volume using
 the per-member reinforcement ratios in `config.yaml`.
 
-### 5. Quantities & BOQ — `src/estimator.py`, `src/rates.py`
+### 5. Quantities & BOQ — `src/estimator.py`, `src/rates.py`, `src/pricing.py`
 Measured geometry becomes quantities (m³ concrete, m² formwork, m³ masonry,
-t reinforcement), and quantities are priced against the rate card and a market
-multiplier.
+t reinforcement). Legacy markets are priced against the INR rate card in
+`config.yaml` and a market multiplier. JSON-backed markets (`uk_london`,
+`uae_dubai`) are priced against grade-aware rate cards under
+`src/rate_markets/`, with overhead, profit, contingency and tax applied in a
+fixed order. An optional display total can be converted to USD/INR/GBP/AED
+with daily FX; the BOQ itself always stays in the market currency.
 
 ### 6. Reports — `src/report.py`, `src/annotate.py`
 - `estimate.csv` — full BOQ, quantities, rates, amounts, totals
@@ -160,8 +164,8 @@ python main.py --serve --host 127.0.0.1 --port 8000
 
 - Drag-and-drop or browse for a PDF (limit configurable; default 80 MB locally,
   100 MB when Cloudflare R2 is configured)
-- Optional **project name**, **drawing scale** (leave on *Auto*), and
-  **rate market**
+- Optional **project name**, **drawing scale** (leave on *Auto*), **rate market**,
+  and **display currency**
 - Opt-in **training-use consent** checkbox, off by default — see
   [Consent](#consent)
 - Live progress: parsing → scale & elements → quantities → reports
@@ -315,6 +319,9 @@ python main.py --pdf drawing.pdf --name "Block A"
 
 # override scale and rate market
 python main.py --pdf drawing.pdf --scale 50 --market gcc
+
+# use a JSON-backed market and show the total in USD
+python main.py --pdf drawing.pdf --market uk_london --display-currency USD
 
 # start the web UI
 python main.py --serve --host 0.0.0.0 --port 8000
@@ -479,7 +486,7 @@ anyway; retention matters for self-hosted deployments.
 |---|---|---|
 | `GET` | `/` | Web UI |
 | `GET` | `/health` | Liveness + engine version |
-| `GET` | `/api/markets` | Available rate markets and multipliers |
+| `GET` | `/api/markets` | Available rate markets and their display labels |
 | `POST` | `/api/upload` | Upload a PDF (`multipart/form-data`), returns a job id |
 | `POST` | `/api/upload-url` | Return a presigned R2 PUT URL for a large PDF |
 | `POST` | `/api/analyse` | Analyse a PDF already uploaded to R2 |
@@ -493,6 +500,10 @@ anyway; retention matters for self-hosted deployments.
 curl -F "file=@drawing.pdf" -F "project_name=Block A" -F "market=india_urban" \
      http://127.0.0.1:8000/api/upload
 
+# JSON-backed market with an optional display-currency total
+curl -F "file=@drawing.pdf" -F "market=uk_london" -F "display_currency=USD" \
+     http://127.0.0.1:8000/api/upload
+
 # Large upload through R2: ask for a URL, PUT the file, then analyse the key
 curl -X POST http://127.0.0.1:8000/api/upload-url \
      -H "Content-Type: application/json" \
@@ -501,7 +512,7 @@ curl -X POST http://127.0.0.1:8000/api/upload-url \
 curl -X PUT "<upload_url>" -H "Content-Type: application/pdf" --data-binary @drawing.pdf
 curl -X POST http://127.0.0.1:8000/api/analyse \
      -H "Content-Type: application/json" \
-     -d '{"job_id":"...","key":"...","market":"india_urban"}'
+     -d '{"job_id":"...","key":"...","market":"uk_london","display_currency":"USD"}'
 ```
 
 `/api/upload` remains the fallback when R2 is not configured. On Vercel it is
@@ -511,10 +522,17 @@ still limited to 4.5 MB; use the R2 endpoints for larger drawings.
 
 ## Rate card
 
-All rates are **₹ (INR)** and live in `config.yaml`. Edit them freely — they
-are the only thing standing between a drawing and a quote.
+There are two compatible pricing paths:
 
-### Material rates
+1. **Legacy markets** — rates are **₹ (INR)** in `config.yaml` and are adapted
+   by a market multiplier. Edit them freely; they are the only thing standing
+   between a drawing and a quote.
+2. **JSON rate markets** — `uk_london` and `uae_dubai` live under
+   `src/rate_markets/`. Each card has its own currency, grade system, markups,
+   contingency and tax. Add another market by copying one of the JSON files,
+   giving it a new `key`, and renaming the file to match.
+
+### Legacy material rates
 
 | Item | Rate | Unit |
 |---|---|---|
@@ -523,7 +541,7 @@ are the only thing standing between a drawing and a quote.
 | Formwork — slab / beam / column / wall | 520 / 640 / 700 / 560 | ₹/m² |
 | Brick masonry in cement mortar 1:5 | 5,400 | ₹/m³ |
 
-### Market multipliers
+### Legacy market multipliers
 
 | Market | Multiplier |
 |---|---|
@@ -532,6 +550,30 @@ are the only thing standing between a drawing and a quote.
 | `gcc` (Gulf) | 1.26 |
 | `msec` (Middle East / Africa) | 1.08 |
 | `international` | 1.85 |
+
+### JSON rate markets
+
+| Market | Label | Currency | Grade system | Markups |
+|---|---|---|---|---|
+| `uk_london` | UK - London | GBP (£) | UK | 12% overhead + 8% profit + 5% contingency + 20% VAT |
+| `uae_dubai` | UAE - Dubai / Abu Dhabi | AED | Gulf | 10% overhead + 10% profit + 5% contingency + 5% VAT |
+
+The shipped rates are explicitly marked `"rates_status": "placeholder"` and
+the estimate carries a warning banner. Replace them with validated local
+quotes before using the output commercially.
+
+Grade mapping (`src/grade_map.json`) converts the drawing's source grades to
+the market's system for pricing only — for example `M25 -> C20/25` in the UK
+and `Fe500 -> B500B` in the UK/Gulf. It is **not** a structural substitution;
+a structural engineer must confirm grades on real projects.
+
+### Display currency
+
+The BOQ and reports always stay in the market currency. The optional display
+currency (`USD`, `INR`, `GBP`, `AED`) converts only the final total using a
+daily-cached FX rate. If the FX lookup fails, the estimate is still produced
+and a warning is shown. Gulf display rates use approximate USD pegs when the
+public FX source does not publish them.
 
 ### Geometric assumptions
 
@@ -572,6 +614,7 @@ estimation:
 
 rates:
   market: "india_urban"
+  currency: "INR"
   currency_symbol: "₹"
 
 deployment:
@@ -667,7 +710,12 @@ Construction-AI-estimation-main/
 │   │   ├── cv_elements.py     # OpenCV fallback for scanned pages
 │   │   └── detector.py        # hybrid orchestrator
 │   ├── estimator.py           # BOQ maths
-│   ├── rates.py               # rate card + market multipliers
+│   ├── rates.py               # legacy rate card + market multipliers
+│   ├── pricing.py             # JSON rate-market pricing engine
+│   ├── pricing_adapter.py     # bridges EstimateResult to market pricing
+│   ├── fx.py                  # daily-cached display-currency conversion
+│   ├── grade_map.json         # source grade -> UK/Gulf/US pricing grades
+│   ├── rate_markets/          # JSON rate cards (uk_london, uae_dubai, schema)
 │   ├── report.py              # CSV + PDF reports
 │   ├── annotate.py            # drawing overlays
 │   ├── dataset.py             # manifests, YOLO export, retention
@@ -675,11 +723,13 @@ Construction-AI-estimation-main/
 │   ├── deployment.py          # Flask API
 │   ├── storage.py             # optional Cloudflare R2 presigned uploads
 │   └── yolo_trainer.py        # optional YOLO training
+├── tests/
+│   └── test_pricing.py        # grade mapping, totals, units, FX, adapter
 ├── web/
 │   ├── templates/index.html
 │   └── static/{css,js}/
 ├── tools/
-│   ├── selftest.py            # 15 end-to-end engine checks
+│   ├── selftest.py            # 24 end-to-end engine checks
 │   ├── apitest.py             # API smoke tests
 │   ├── dataset_test.py        # validates the exported YOLO corpus
 │   └── make_sample_drawing.py # generates a known-answer A1 test drawing
@@ -692,6 +742,7 @@ Construction-AI-estimation-main/
 ## Testing
 
 ```bash
+python -m unittest discover -s tests -v  # pricing: grades, totals, units, FX, adapter
 python tools/selftest.py    # engine: parsing, detection, quantities, totals
 python tools/apitest.py     # HTTP API: upload, poll, result, downloads
 python tools/dataset_test.py # exported YOLO corpus: labels, bounds, splits

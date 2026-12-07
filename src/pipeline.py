@@ -18,6 +18,7 @@ from .config import Config, get_config
 from .dataset import MANIFEST_NAME, build_manifest, write_manifest
 from .estimator import EstimateResult, Estimator
 from .pdf_processor import PDFProcessor
+from .pricing_adapter import apply_pricing
 from .rates import load_rate_card
 from .report import write_csv, write_pdf
 
@@ -67,6 +68,7 @@ class EstimationPipeline:
         consent: bool = False,
         scale_override: float | None = None,
         market: str | None = None,
+        display_currency: str | None = None,
         project_name: str = "",
         progress: ProgressFn | None = None,
         make_reports: bool = True,
@@ -108,6 +110,7 @@ class EstimationPipeline:
             source_file=pdf_path.name,
             project_name=project_name or pdf_path.stem,
         )
+        apply_pricing(result, display_currency=display_currency)
 
         report("Annotating drawings", 0.8)
         out_dir = self.cfg.path("paths.estimates") / job_id

@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Rate market",
+  "type": "object",
+  "required": ["key", "label", "currency", "symbol", "decimals", "grade_system", "rates_status", "rates"],
+  "properties": {
+    "key":          {"type": "string"},
+    "label":        {"type": "string", "description": "Shown in the Rate market dropdown"},
+    "region_group": {"type": "string", "enum": ["India", "UK", "USA", "Middle East"]},
+    "currency":     {"type": "string", "pattern": "^[A-Z]{3}$"},
+    "symbol":       {"type": "string"},
+    "decimals":     {"type": "integer", "minimum": 0, "maximum": 3},
+    "unit_system":  {"type": "string", "enum": ["metric", "imperial"], "default": "metric"},
+    "grade_system": {"type": "string", "enum": ["india", "uk", "gulf", "us"]},
+    "rates_status": {"type": "string", "enum": ["placeholder", "validated"],
+                     "description": "placeholder rates must be flagged on the BOQ output"},
+    "rates_as_of":  {"type": "string", "format": "date"},
+    "source_note":  {"type": "string"},
+    "location_factor": {"type": "number", "default": 1.0},
+    "overhead_pct": {"type": "number"},
+    "profit_pct":   {"type": "number"},
+    "contingency_pct": {"type": "number", "default": 0},
+    "tax": {
+      "type": "object",
+      "properties": {
+        "name": {"type": "string"},
+        "pct":  {"type": "number"},
+        "included_in_rates": {"type": "boolean"}
+      }
+    },
+    "rates": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["unit"],
+        "properties": {
+          "unit": {"type": "string"},
+          "rate": {"type": "number"},
+          "by_grade": {"type": "object", "additionalProperties": {"type": "number"}}
+        },
+        "oneOf": [{"required": ["rate"]}, {"required": ["by_grade"]}]
+      }
+    }
+  }
+}

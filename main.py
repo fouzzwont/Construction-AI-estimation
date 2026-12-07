@@ -50,6 +50,11 @@ def _print_estimate(result) -> None:
         print(f"  {cat:<58}{sym}{amount:>16,.2f}")
     print("=" * 66)
     print(f"  {'TOTAL ESTIMATE':<58}{sym}{result.grand_total:>16,.2f}")
+    if getattr(result, "display_total", None) is not None:
+        print(
+            f"  DISPLAY TOTAL ({result.display_currency})"
+            f"{'':<33}{result.display_total:>16,.2f}"
+        )
     print("=" * 66 + "\n")
 
     if result.rebar:
@@ -79,6 +84,7 @@ def run_pdf(args: argparse.Namespace) -> int:
         args.pdf,
         scale_override=args.scale,
         market=args.market,
+        display_currency=args.display_currency,
         project_name=args.name or "",
         progress=progress,
     )
@@ -189,7 +195,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--days", type=int, default=None, help="retention window for --prune (default: config)")
     p.add_argument("--dry-run", action="store_true", help="report what --prune would delete")
     p.add_argument("--scale", type=float, help="override the drawing scale (e.g. 100 for 1:100)")
-    p.add_argument("--market", type=str, help="rate market (india_urban, gcc, ...)")
+    p.add_argument("--market", type=str, help="rate market (india_urban, gcc, uk_london, uae_dubai, ...)")
+    p.add_argument("--display-currency", type=str, help="optional display currency (USD, INR, GBP, AED)")
     p.add_argument("--name", type=str, help="project name for the report")
     p.add_argument("--host", type=str, help="bind host for --serve")
     p.add_argument("--port", type=int, help="port for --serve")

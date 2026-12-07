@@ -1,0 +1,25 @@
+{
+  "key": "uae_dubai",
+  "label": "UAE - Dubai / Abu Dhabi",
+  "region_group": "Middle East",
+  "currency": "AED",
+  "symbol": "AED ",
+  "decimals": 2,
+  "unit_system": "metric",
+  "grade_system": "gulf",
+  "rates_status": "placeholder",
+  "rates_as_of": "2026-12-07",
+  "source_note": "ILLUSTRATIVE ONLY. Replace with validated rates (local contractor / supplier quotes).",
+  "location_factor": 1.0,
+  "overhead_pct": 0.10,
+  "profit_pct": 0.10,
+  "contingency_pct": 0.05,
+  "tax": {"name": "VAT", "pct": 0.05, "included_in_rates": false},
+  "rates": {
+    "CONC_STRUCT":   {"unit": "m3", "by_grade": {"C25": 380.0, "C30": 400.0, "C35": 420.0, "C40": 445.0}},
+    "REBAR_FIX":     {"unit": "tonne", "by_grade": {"B500B": 3200.0, "B500C": 3300.0}},
+    "FORMWORK":      {"unit": "m2", "rate": 75.0},
+    "BLOCKWORK_200": {"unit": "m2", "rate": 95.0},
+    "PLASTER_INT":   {"unit": "m2", "rate": 38.0}
+  }
+}
