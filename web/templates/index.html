@@ -28,29 +28,70 @@
     </div>
   </header>
 
+  <!-- ================= flow ================= -->
+  <nav class="stepper" aria-label="Estimate progress">
+    <ol class="stepper-list" id="flowSteps">
+      <li class="stepper-item is-active" aria-current="step">
+        <span class="stepper-index">1</span>
+        <span class="stepper-text"><strong>Upload</strong><small>Drop your PDF</small></span>
+      </li>
+      <li class="stepper-item">
+        <span class="stepper-index">2</span>
+        <span class="stepper-text"><strong>Analyse</strong><small>Detect &amp; price</small></span>
+      </li>
+      <li class="stepper-item">
+        <span class="stepper-index">3</span>
+        <span class="stepper-text"><strong>Review BOQ</strong><small>Download reports</small></span>
+      </li>
+    </ol>
+  </nav>
+
   <!-- ================= upload ================= -->
   <section class="panel upload-panel" id="uploadPanel">
     <div class="panel-head">
-      <h2>1 &middot; Upload project plan</h2>
+      <div>
+        <span class="eyebrow">Step 1 &middot; Project input</span>
+        <h2>Upload project plan</h2>
+      </div>
       <p>PDF drawings with vector linework are read exactly. Scanned drawings are handled by the vision pass.</p>
     </div>
 
     <div class="grid">
-      <!-- dropzone -->
-      <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Upload PDF drawing">
-        <input type="file" id="fileInput" accept="application/pdf,.pdf" hidden />
-        <div class="dz-icon" id="dzIcon">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-            <polyline points="14 2 14 8 20 8"/>
-            <path d="M12 18v-6m0 0-2.5 2.5M12 12l2.5 2.5"/>
-          </svg>
+      <div class="upload-col">
+        <!-- dropzone -->
+        <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Upload PDF drawing">
+          <input type="file" id="fileInput" accept="application/pdf,.pdf" hidden />
+          <div class="dz-icon" id="dzIcon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+              <polyline points="14 2 14 8 20 8"/>
+              <path d="M12 18v-6m0 0-2.5 2.5M12 12l2.5 2.5"/>
+            </svg>
+          </div>
+          <span class="dz-eyebrow">Blueprint upload</span>
+          <p class="dz-title">Drag &amp; drop a PDF blueprint</p>
+          <p class="dz-sub">or <span class="link">browse your files</span> &middot; max {{ upload_limit }} MB</p>
+          <div class="file-chips" aria-label="Accepted drawing formats">
+            <span class="file-chip">PDF</span>
+            <span class="file-chip">Vector + scanned</span>
+            <span class="file-chip">&le; {{ upload_limit }} MB</span>
+          </div>
+          <div class="dz-file" id="dzFile" hidden>
+            <span class="dz-file-name" id="dzFileName"></span>
+            <span class="dz-file-size" id="dzFileSize"></span>
+          </div>
         </div>
-        <p class="dz-title">Drag &amp; drop a PDF blueprint</p>
-        <p class="dz-sub">or <span class="link">browse your files</span> &middot; max {{ upload_limit }} MB</p>
-        <div class="dz-file" id="dzFile" hidden>
-          <span class="dz-file-name" id="dzFileName"></span>
-          <span class="dz-file-size" id="dzFileSize"></span>
+
+        <div class="dropzone-foot">
+          <a class="sample-link" id="sampleLink" href="{{ url_for('static', filename='samples/sample-drawing.pdf') }}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+              <polyline points="14 2 14 8 20 8"/>
+              <path d="M9 15h6M9 11h3"/>
+            </svg>
+            Try sample drawing
+          </a>
+          <span class="dropzone-foot-note">No sign-up &middot; instant estimate</span>
         </div>
       </div>
 
@@ -98,10 +139,11 @@
           </span>
         </label>
 
-        <button class="btn btn-primary btn-lg" id="analyseBtn" disabled>
+        <button class="btn btn-primary btn-lg" id="analyseBtn" aria-describedby="analyseHint" disabled>
           <span class="btn-spinner" hidden></span>
           <span id="analyseLabel">Analyse drawing</span>
         </button>
+        <p class="analyse-hint" id="analyseHint" aria-live="polite">Choose a PDF drawing to enable analysis.</p>
         {% if storage_mode == 'r2' %}
         <p class="fineprint">The PDF is uploaded directly to private Cloudflare R2 storage, then analysed by the estimation server. It is never shared with anyone else.</p>
         {% else %}
@@ -129,12 +171,59 @@
     <div class="alert alert-error" id="errorBox" hidden></div>
   </section>
 
+  <!-- ================= deliverables ================= -->
+  <section class="outcomes" aria-labelledby="outcomesTitle">
+    <div class="outcomes-head">
+      <div>
+        <span class="eyebrow">Deliverables</span>
+        <h2 id="outcomesTitle">What you&rsquo;ll get</h2>
+      </div>
+      <p>One upload produces a costed BOQ, a reinforcement take-off, and every detected element drawn back onto the source pages.</p>
+    </div>
+    <div class="outcome-grid">
+      <article class="outcome">
+        <span class="outcome-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 5h16M4 12h16M4 19h16"/><path d="M8 5v14M16 5v14"/>
+          </svg>
+        </span>
+        <div>
+          <h3>Priced BOQ</h3>
+          <p>Concrete, steel, formwork, and masonry quantities priced with the market rates you select.</p>
+        </div>
+      </article>
+      <article class="outcome">
+        <span class="outcome-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 7h16M4 12h16M4 17h16"/><circle cx="8" cy="7" r="1"/><circle cx="16" cy="12" r="1"/><circle cx="10" cy="17" r="1"/>
+          </svg>
+        </span>
+        <div>
+          <h3>Reinforcement schedule</h3>
+          <p>Bar diameters, lengths, weights, and totals parsed from labels or derived from standard ratios.</p>
+        </div>
+      </article>
+      <article class="outcome">
+        <span class="outcome-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 14 3-3 3 3 3-3 2 2"/><circle cx="8" cy="8" r="1.2"/>
+          </svg>
+        </span>
+        <div>
+          <h3>Annotated drawings</h3>
+          <p>Every detected element overlaid on the source page, with CSV and PDF reports ready to download.</p>
+        </div>
+      </article>
+    </div>
+  </section>
+
   <!-- ================= results ================= -->
   <section class="panel results" id="resultsPanel" hidden>
 
     <div class="panel-head result-head">
       <div>
-        <h2>2 &middot; Estimate</h2>
+        <span class="eyebrow">Step 3 &middot; Review</span>
+        <h2>Review BOQ</h2>
         <p id="resultSubtitle">&nbsp;</p>
       </div>
       <div class="result-actions">

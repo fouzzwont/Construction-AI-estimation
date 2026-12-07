@@ -17,6 +17,8 @@
     dzFileSize: $("#dzFileSize"),
     analyseBtn: $("#analyseBtn"),
     analyseLabel: $("#analyseLabel"),
+    analyseHint: $("#analyseHint"),
+    sampleLink: $("#sampleLink"),
     projectName: $("#projectName"),
     scaleSelect: $("#scaleSelect"),
     marketSelect: $("#marketSelect"),
@@ -49,6 +51,7 @@
   let jobId = null;
   let pollTimer = null;
   let currentPage = 0;
+  let analysing = false;
 
   // ------------------------------------------------------------------ //
   // helpers
@@ -76,6 +79,20 @@
     el.errorBox.textContent = "";
   }
 
+  function updateAnalyseHint() {
+    if (!el.analyseHint) return;
+    el.analyseHint.hidden = !!selectedFile || analysing;
+  }
+
+  function setFlowStep(index) {
+    $$(".stepper-item").forEach((item, i) => {
+      item.classList.toggle("is-active", i === index);
+      item.classList.toggle("is-done", i < index);
+      if (i === index) item.setAttribute("aria-current", "step");
+      else item.removeAttribute("aria-current");
+    });
+  }
+
   // ------------------------------------------------------------------ //
   // file selection
   // ------------------------------------------------------------------ //
@@ -101,6 +118,8 @@
     el.dropzone.querySelector(".dz-title").textContent = "Drawing ready";
     el.dropzone.querySelector(".dz-sub").innerHTML = "Click to choose a different file";
     el.analyseBtn.disabled = false;
+    setFlowStep(0);
+    updateAnalyseHint();
   }
 
   // Some browsers fire a synthetic click on the dropzone after a drop. Without
@@ -115,6 +134,27 @@
     if (e.key === "Enter" || e.key === " ") { e.preventDefault(); el.fileInput.click(); }
   });
   el.fileInput.addEventListener("change", (e) => setFile(e.target.files[0]));
+
+  if (el.sampleLink) {
+    el.sampleLink.addEventListener("click", async (e) => {
+      e.preventDefault();
+      clearError();
+      el.sampleLink.classList.add("is-loading");
+      el.sampleLink.setAttribute("aria-busy", "true");
+      try {
+        const res = await fetch(el.sampleLink.href);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const blob = await res.blob();
+        setFile(new File([blob], "sample-drawing.pdf", { type: "application/pdf" }));
+        el.dropzone.focus({ preventScroll: true });
+      } catch (err) {
+        showError("Could not load the sample drawing. Upload a PDF instead.");
+      } finally {
+        el.sampleLink.classList.remove("is-loading");
+        el.sampleLink.removeAttribute("aria-busy");
+      }
+    });
+  }
 
   ["dragenter", "dragover"].forEach((ev) =>
     el.dropzone.addEventListener(ev, (e) => { e.preventDefault(); el.dropzone.classList.add("drag"); })
@@ -143,6 +183,9 @@
   async function startAnalysis() {
     if (!selectedFile) return;
     clearError();
+    analysing = true;
+    updateAnalyseHint();
+    setFlowStep(1);
     el.analyseBtn.disabled = true;
     el.analyseLabel.textContent = "Analysing…";
     el.progressWrap.hidden = false;
@@ -193,6 +236,8 @@
       await handleUploadResponse(res);
     } catch (err) {
       showError(err.message || "Something went wrong during upload.");
+      analysing = false;
+      updateAnalyseHint();
       el.analyseBtn.disabled = false;
       el.analyseLabel.textContent = "Analyse drawing";
       el.progressWrap.hidden = true;
@@ -239,6 +284,8 @@
         },
         data.pages || []
       );
+      analysing = false;
+      updateAnalyseHint();
       el.resultsPanel.hidden = false;
       el.analyseBtn.disabled = false;
       el.analyseLabel.textContent = "Analyse drawing";
@@ -262,6 +309,8 @@
               "Try a PDF with fewer pages, or run the app locally " +
               "(python main.py --serve)."
           );
+          analysing = false;
+          updateAnalyseHint();
           el.analyseBtn.disabled = false;
           el.analyseLabel.textContent = "Analyse drawing";
           el.progressWrap.hidden = true;
@@ -272,11 +321,15 @@
         if (data.status === "done") {
           setProgress(1, "Done");
           setSteps(99);
+          analysing = false;
+          updateAnalyseHint();
           await loadResult();
           return;
         }
         if (data.status === "error") {
           showError(data.error || "Analysis failed.");
+          analysing = false;
+          updateAnalyseHint();
           el.analyseBtn.disabled = false;
           el.analyseLabel.textContent = "Analyse drawing";
           return;
@@ -286,6 +339,8 @@
         poll();
       } catch (err) {
         showError("Lost connection to the analysis server.");
+        analysing = false;
+        updateAnalyseHint();
         el.analyseBtn.disabled = false;
         el.analyseLabel.textContent = "Analyse drawing";
       }
@@ -327,7 +382,11 @@
   async function loadResult() {
     const res = await fetch(`/api/result/${jobId}`);
     const data = await res.json();
-    if (!data.result) return;
+    if (!data.result) {
+      analysing = false;
+      updateAnalyseHint();
+      return;
+    }
 
     render(
       {
@@ -345,6 +404,7 @@
   }
 
   function render(result, pages) {
+    setFlowStep(2);
     const q = result.quantities || {};
     el.resultSubtitle.textContent =
       `${result.project_name} · ${result.source_file} · ${result.pages.length} page(s) analysed in ${Number(result.elapsed_seconds || 0).toFixed(1)}s`;
@@ -473,6 +533,7 @@
 
   el.resetBtn.addEventListener("click", () => {
     selectedFile = null;
+    analysing = false;
     el.fileInput.value = "";
     el.dzFile.hidden = true;
     el.dropzone.classList.remove("has-file");
@@ -485,6 +546,12 @@
     el.analyseBtn.disabled = true;
     el.analyseLabel.textContent = "Analyse drawing";
     clearError();
+    setFlowStep(0);
+    updateAnalyseHint();
     window.scrollTo({ top: 0, behavior: "smooth" });
   });
+
+  // initial visual state
+  updateAnalyseHint();
+  setFlowStep(0);
 })();
